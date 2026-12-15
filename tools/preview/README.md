@@ -14,6 +14,26 @@ python3 tools/preview/build.py     # 폰트 서브셋 + 조립 → .cache/previe
 나온 `.cache/preview.html` 을 아티팩트로 게시한다. **항상 같은 URL 에 덮어써야**
 북마크가 유지된다 — 새로 게시하면 별도 아티팩트가 생긴다.
 
+### 열린 칼럼 초안을 모두 모아 보기
+
+```bash
+bash tools/preview/drafts.sh              # 열린 초안 PR 을 gh 로 찾아 모은다
+bash tools/preview/drafts.sh <브랜치>…    # 브랜치를 직접 넘긴다
+```
+
+칼럼 초안은 merge 전까지 각자 브랜치에만 있어서, 브랜치 하나로 미리보기를 만들면
+같은 URL 의 앞선 초안이 덮인다. 이 스크립트는 임시 작업 트리에 main, 열린 초안 PR,
+지금 브랜치의 로컬 커밋을 모두 합친 뒤 dev 서버(포트 3100)를 띄워 크롤한다.
+아무것도 push 하지 않고, 결과는 위와 같은 `.cache/preview.html` 에 놓는다.
+
+- `questions.ts` 는 줄 단위로 합치면 칼럼 상수 사이의 `};` 가 사라져서
+  `merge_columns.py` 가 브랜치마다 새 `const …: Column` 덩어리를 통째로 떼어 모은다.
+  이미 main 에 있는 칼럼을 고친 내용은 담지 않는다.
+- 나머지 파일이 겹치면 먼저 합친 쪽을 남긴다(`-X ours`). 그래도 합쳐지지 않는
+  브랜치는 「빠진 초안」으로 알려 준다.
+- `node_modules` 는 하드 링크로 복사한다. Turbopack 이 작업 트리 밖을 가리키는
+  심볼릭 링크를 거부하기 때문이다.
+
 특정 페이지만 볼 때는 경로를 직접 넘긴다.
 
 ```bash

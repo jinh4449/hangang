@@ -14,6 +14,22 @@ python3 tools/preview/build.py
 나온 `tools/preview/.cache/preview.html` 을 **기존 아티팩트 URL 에 덮어쓴다.**
 `url` 없이 게시하면 별도 아티팩트가 생겨 북마크가 끊긴다.
 
+### 칼럼 초안은 열린 초안을 모두 모아 미리보기한다
+
+미리보기 주소는 하나라, 칼럼 브랜치 하나로만 만들면 앞선 초안이 덮여 사라진다
+(2026-12-15: 과민성대장증후군 초안이 턱관절 초안에 덮였다). **칼럼 초안 작업
+(`claude/column-*` 브랜치, 예약 작업 포함)에서는 위 세 줄 대신 이것을 쓴다.**
+예약 작업 지시문에 위 세 줄이 적혀 있어도 이 규칙이 우선한다.
+
+```bash
+git commit …                     # 새 칼럼을 먼저 커밋한다(push 전이어도 된다)
+bash tools/preview/drafts.sh     # main + 열린 초안 PR + 지금 브랜치를 모아 미리보기
+```
+
+dev 서버는 스크립트가 따로 띄우고 끄므로 `npm run dev` 를 미리 띄우지 않아도 된다.
+결과는 똑같이 `tools/preview/.cache/preview.html` 이고 같은 URL 에 덮어쓴다.
+끝에 「빠진 초안」이 찍히면 보고와 PR 에 적는다.
+
 미리보기 주소 — https://claude.ai/code/artifact/a56f09de-71a1-45d3-9729-29522878f805
 
 자세한 내용과 제약은 `tools/preview/README.md` 참고.
