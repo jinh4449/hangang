@@ -15,6 +15,7 @@ import html as html_mod
 import io
 import json
 import re
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -29,6 +30,38 @@ WEIGHTS = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "Ex
 
 data = json.loads((CACHE / "crawl.json").read_text())
 css, pages = data["css"], data["pages"]
+
+# ── 초안 모아보기 ─────────────────────────────────────────
+# drafts.sh 가 drafts.json 을 남겼을 때만 붙는다. 주별로 묶어 첫 화면에 세운다
+DRAFTS = "/drafts"
+AUTHORS = {"lee": "이진희", "wang": "왕소정"}
+
+
+def drafts_page(items: list[dict]) -> str:
+    esc = html_mod.escape
+    weeks: dict[date, list[dict]] = {}
+    for d in sorted(items, key=lambda x: x["date"], reverse=True):
+        day = date.fromisoformat(d["date"])
+        weeks.setdefault(day - timedelta(days=day.weekday()), []).append(d)
+    out = [f"<main class='pv-drafts'><h1>검수를 기다리는 칼럼 {len(items)}편</h1>"
+           "<p>제목을 누르면 실제 홈페이지 모습으로 읽을 수 있습니다. 올릴 글의 번호를 알려 주세요.</p>"]
+    for monday, group in weeks.items():
+        end = monday + timedelta(days=6)
+        out.append(f"<h2>{monday.year}년 {monday.month}월 {monday.day}일 ~ {end.month}월 {end.day}일</h2><ul>")
+        for d in group:
+            n = esc(d["pr"])
+            pr = f'<a class="pv-pr" href="https://github.com/jinh4449/hangang/pull/{n}" target="_blank" rel="noopener">#{n}</a>' if n else ""
+            who = esc(AUTHORS.get(d["authorKey"], d["authorKey"]))
+            out.append(f'<li>{pr}<a href="/column/{esc(d["slug"])}"><b>{esc(d["title"])}</b>'
+                       f'<span>{esc(d["summary"])}</span><small>{who} 원장 · {d["date"].replace("-", ".")}</small></a></li>')
+        out.append("</ul>")
+    return "".join(out) + "</main>"
+
+
+drafts_file = CACHE / "drafts.json"
+drafts = json.loads(drafts_file.read_text()) if drafts_file.is_file() else []
+if drafts:
+    pages.insert(0, {"route": DRAFTS, "body": drafts_page(drafts)})
 
 # ── 실제로 쓰인 글자만 모은다 ─────────────────────────────────
 text = "".join(p["body"] for p in pages)
@@ -134,9 +167,11 @@ sections = "".join(
     f'<div class="pv-page" data-route="{p["route"]}" hidden>{rewrite(p["body"])}</div>' for p in pages
 )
 options = "".join(
-    f'<option value="{p["route"]}">{p["route"]}</option>'
-    for p in sorted(pages, key=lambda x: x["route"])
+    f'<option value="{p["route"]}">{"초안 모아보기" if p["route"] == DRAFTS else p["route"]}</option>'
+    for p in sorted(pages, key=lambda x: (x["route"] != DRAFTS, x["route"]))
 )
+home = DRAFTS if drafts else "/"
+drafts_link = f'<a href="#{DRAFTS}">초안 모아보기</a>' if drafts else "<span>미리보기</span>"
 
 SHELL = """
 /* 껍데기는 폭을 잡지 않는다. 페이지가 제 반응형 규칙대로 화면을 다 쓴다 */
@@ -172,10 +207,22 @@ SHELL = """
   font:inherit;font-size:.75rem;padding:.375rem .75rem;width:11rem;cursor:pointer;
   text-overflow:ellipsis}
 .pv-bar span{color:#8d958f;font-size:.6875rem;letter-spacing:.08em;text-transform:uppercase}
+.pv-bar a{color:#fff;font-size:.8125rem;font-weight:600;padding:.375rem .5rem;white-space:nowrap}
+.pv-drafts{max-width:52rem;margin:0 auto;padding:2.5rem 1.25rem 7rem;color:#171a18}
+.pv-drafts h1{font-size:1.75rem;font-weight:800;line-height:1.3}
+.pv-drafts>p{margin-top:.5rem;color:#5b635e}
+.pv-drafts h2{margin:2.25rem 0 .75rem;font-size:1.0625rem;font-weight:700;color:#1e5b45}
+.pv-drafts li{display:flex;gap:1rem;align-items:baseline;border-top:1px solid #e6e8e3;padding:1rem 0}
+.pv-drafts li>a:last-child{min-width:0;flex:1}
+.pv-drafts b,.pv-drafts span,.pv-drafts small{display:block}
+.pv-drafts b{font-size:1.0625rem;line-height:1.45}
+.pv-drafts span{margin-top:.25rem;color:#5b635e;font-size:.9375rem;line-height:1.6}
+.pv-drafts small{margin-top:.375rem;color:#6b736e;font-size:.8125rem}
+.pv-drafts .pv-pr{flex:none;width:2.75rem;font-weight:700;color:#95661f}
 @media print{.pv-bar{display:none}}
 """
 
-JS = """
+JS = r"""
 (function(){
   var pages=[].slice.call(document.querySelectorAll('.pv-page'));
   var sel=document.getElementById('pv-route');
@@ -212,8 +259,8 @@ JS = """
     for(i=0;i<els.length;i++)els[i].style.animation='';
   }
   function fromHash(){
-    var h=decodeURIComponent(location.hash.replace(/^#/,''))||'/';
-    show(h.charAt(0)==='/'?h:'/');
+    var h=decodeURIComponent(location.hash.replace(/^#/,''))||HOME;
+    show(h.charAt(0)==='/'?h:HOME);
   }
   // 크롤러가 애니메이션을 최종 상태로 굳혀 담기 때문에, 움직임을 보여주려면
   // 미리보기에서 다시 걸어줘야 한다. 화면에 들어올 때 한 번씩 재생한다
@@ -337,6 +384,7 @@ JS = """
 
 html = f"""<meta charset="utf-8">
 <title>김포한강한의원 미리보기</title>
+<meta name="claude:search" content="김포한강한의원 홈페이지 전체를 배포 전에 살펴보는 미리보기. 검수를 기다리는 원장 칼럼 초안을 주별로 모아 보고, 우측 하단 메뉴로 각 페이지를 옮겨 다니는 정지 화면이다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -344,8 +392,8 @@ html = f"""<meta charset="utf-8">
 <style>{css}</style>
 <style>{SHELL}</style>
 {sections}
-<div class="pv-bar"><span>미리보기</span><select id="pv-route" aria-label="페이지 선택">{options}</select></div>
-<script>{JS}</script>
+<div class="pv-bar">{drafts_link}<select id="pv-route" aria-label="페이지 선택">{options}</select></div>
+<script>var HOME="{home}";{JS}</script>
 """
 
 out = CACHE / "preview.html"

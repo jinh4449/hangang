@@ -14,6 +14,7 @@
 set -euo pipefail
 
 SKIPPED=()
+SELF=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(git rev-parse --show-toplevel)
 cd "$REPO"
 PORT=${PREVIEW_PORT:-3100}
@@ -28,9 +29,17 @@ trap cleanup EXIT
 if [[ $# -gt 0 ]]; then
   BRANCHES=("$@")
 else
-  mapfile -t BRANCHES < <(gh api "repos/jinh4449/hangang/pulls?state=open&base=main&per_page=100" \
-    --jq '.[] | select((.head.ref | startswith("claude/column-")) or (.title | startswith("[칼럼 초안]"))) | .head.ref' | sort)
+  BRANCHES=()
 fi
+# 목록을 못 받으면 초안이 빠진 미리보기가 조용히 나가므로 여기서 멈춘다
+declare -A PR=()
+LIST=$(gh api "repos/jinh4449/hangang/pulls?state=open&base=main&per_page=100" \
+  --jq '.[] | select((.head.ref | startswith("claude/column-")) or (.title | startswith("[칼럼 초안]"))) | "\(.head.ref) \(.number)"' | sort)
+while read -r b n; do
+  [[ -z "$b" ]] && continue
+  PR[$b]=$n
+  [[ $# -eq 0 ]] && BRANCHES+=("$b")
+done <<<"$LIST"
 
 git fetch -q origin main
 git worktree add -q --detach "$WT" origin/main
@@ -44,7 +53,7 @@ for b in "${BRANCHES[@]}"; do
   REFS+=("origin/$b") NAMES+=("$b")
 done
 if [[ -n "$CUR" && "$CUR" != main ]]; then
-  REFS+=("$(git rev-parse HEAD)") NAMES+=("$CUR(로컬)")
+  REFS+=("$(git rev-parse HEAD)") NAMES+=("$CUR")
 fi
 
 MERGED=() MERGED_REFS=() 
@@ -63,13 +72,17 @@ done
 
 # 줄 단위 병합은 칼럼 상수 사이의 `};` 를 잃으므로, 칼럼은 덩어리째 모은다
 Q=src/content/column/questions.ts
-FILES=()
+FILES=() LISTED=()
 git show "origin/main:$Q" > "$WT.main.ts"
 for i in "${!MERGED_REFS[@]}"; do
   git show "${MERGED_REFS[$i]}:$Q" > "$WT.col$i.ts"
-  FILES+=("$WT.col$i.ts")
+  FILES+=("$WT.col$i.ts") LISTED+=("${PR[${MERGED[$i]}]:-}=$WT.col$i.ts")
 done
-python3 "$REPO/tools/preview/merge_columns.py" "$WT.main.ts" "${FILES[@]}" > "$WT/$Q"
+# 도구는 이 스크립트 옆의 것을 쓴다. main 에 아직 없어도 같은 결과가 나온다
+cp "$SELF"/{crawl.mjs,build.py} "$WT/tools/preview/"
+mkdir -p "$WT/tools/preview/.cache"
+python3 "$SELF/drafts_list.py" "$WT.main.ts" "${LISTED[@]}" > "$WT/tools/preview/.cache/drafts.json"
+python3 "$SELF/merge_columns.py" "$WT.main.ts" "${FILES[@]}" > "$WT/$Q"
 rm -f "$WT.main.ts" "${FILES[@]}"
 
 # Turbopack 은 작업 트리 밖을 가리키는 심볼릭 링크를 거부한다. 하드 링크 사본은 공간을 거의 쓰지 않는다
@@ -93,6 +106,10 @@ python3 "$WT/tools/preview/build.py" | tail -1
 mkdir -p "$REPO/tools/preview/.cache"
 cp "$WT/tools/preview/.cache/preview.html" "$REPO/tools/preview/.cache/preview.html"
 
-echo "합친 초안 ${#MERGED[@]}개: ${MERGED[*]:-없음}"
-[[ ${#SKIPPED[@]} -gt 0 ]] && echo "빠진 초안: ${SKIPPED[*]}"
+python3 - "$WT/tools/preview/.cache/drafts.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(f"모은 초안 {len(d)}편: " + ", ".join(f"#{x['pr'] or '-'} {x['title']}" for x in d))
+PY
+if [[ ${#SKIPPED[@]} -gt 0 ]]; then echo "빠진 초안: ${SKIPPED[*]}"; fi
 echo "→ $REPO/tools/preview/.cache/preview.html"
